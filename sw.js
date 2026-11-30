@@ -1,4 +1,4 @@
-﻿// 绂荤嚎缂撳瓨锛氭湁缃戝厛鍙栨柊鐗堬紙3 绉掕秴鏃讹級锛屾病缃戠敤缂撳瓨
+// 离线缓存：有网先取新版（3 秒超时），没网用缓存
 const CACHE = 'liangdi-v20';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
@@ -10,7 +10,7 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // 姹囩巼鎺ュ彛銆亁lsx 搴撶洿鎺ヨ蛋缃戠粶
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // 汇率接口、xlsx 库直接走网络
   const key = e.request.mode === 'navigate' ? './index.html' : e.request;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
