@@ -170,7 +170,7 @@ const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const today=()=>ymd(new Date());
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return ymd(d)};
 const round2=x=>Math.round((x+Number.EPSILON)*100)/100;
-const CURS={EUR:{sym:'€',name:'欧元'},CNY:{sym:'¥',name:'人民币'},USD:{sym:'$',name:'美元'},GBP:{sym:'£',name:'英镑'},CHF:{sym:'Fr',name:'瑞郎'},HKD:{sym:'HK$',name:'港币'},JPY:{sym:'¥',name:'日元'},CZK:{sym:'Kč',name:'捷克克朗'},PLN:{sym:'zł',name:'兹罗提'}};
+const CURS={EUR:{sym:'€',name:'欧元'},CNY:{sym:'¥',name:'人民币'},USD:{sym:'$',name:'美元'},GBP:{sym:'£',name:'英镑'},CHF:{sym:'Fr',name:'瑞郎'},HKD:{sym:'HK$',name:'港币'},JPY:{sym:'¥',name:'日元'},CZK:{sym:'Kč',name:'捷克克朗'},PLN:{sym:'zł',name:'兹罗提'},NOK:{sym:'kr ',name:'挪威克朗'}};
 const sym=c=>(CURS[c]||{sym:c}).sym;
 function fmt(x,c,opt={}){
   const v=Math.abs(x)<0.005?0:x;
@@ -209,7 +209,7 @@ function freshState(){
   const mk=(arr,p)=>arr.map(([n,i],k)=>({id:p+k,name:n,icon:i}));
   return {
     v:1,
-    settings:{base:'EUR',rates:{EUR:1,CNY:7.47,USD:1.16,GBP:0.85,CHF:0.94,HKD:8.6,JPY:165,CZK:25,PLN:4.3},ratesDate:'',ratesManual:false,budget:0,theme:'auto',lastReconcile:{},welcomed:false},
+    settings:{base:'EUR',rates:{EUR:1,CNY:7.47,USD:1.16,GBP:0.85,CHF:0.94,HKD:8.6,JPY:165,CZK:25,PLN:4.3,NOK:11.7},ratesDate:'',ratesManual:false,budget:0,theme:'auto',lastReconcile:{},welcomed:false},
     accounts:[
       {id:'a1',name:'德国银行卡',cur:'EUR',icon:'🏦',init:0},
       {id:'a2',name:'现金欧元',cur:'EUR',icon:'💶',init:0},
@@ -218,7 +218,7 @@ function freshState(){
       {id:'a5',name:'国内银行卡',cur:'CNY',icon:'💳',init:0}
     ],
     cats:{exp:mk(DEFAULT_CATS.exp,'e'),inc:mk(DEFAULT_CATS.inc,'i')},
-    tx:[],recur:[],lastAcc:{EUR:'a1',CNY:'a3'},lastAny:'a1'
+    tx:[],recur:[],groups:[],lastAcc:{EUR:'a1',CNY:'a3'},lastAny:'a1'
   };
 }
 
@@ -435,14 +435,17 @@ function renderHome(){
     ${curLine}
     <div class="grid"><div>收入<b class="num">${fmt(i,b)}</b></div><div>结余<b class="num">${fmt(i-e,b)}</b></div><div>汇率<b class="num" style="font-size:13px">${b==='EUR'?'€1=¥'+conv(1,'EUR','CNY').toFixed(2):'¥1=€'+conv(1,'CNY','EUR').toFixed(4)}</b></div></div>
     ${budgetHtml}
-    ${curMonth===nowK?`<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button class="chip" id="spendBtn" style="background:rgba(255,255,255,.22);color:#fff;border:0">🛒 这次能花多少</button><button class="chip" id="syncBtn" style="background:rgba(255,255,255,.22);color:#fff;border:0">🔄 同步银行${S.settings.syncLabel?' · '+esc(S.settings.syncLabel):''}</button></div>`:''}
+    ${curMonth===nowK?`<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button class="chip" id="spendBtn" style="background:rgba(255,255,255,.22);color:#fff;border:0">🛒 这次能花多少</button><button class="chip" id="syncBtn" style="background:rgba(255,255,255,.22);color:#fff;border:0">🔄 同步银行${S.settings.syncLabel?' · '+esc(S.settings.syncLabel):''}</button><button class="chip" id="grpBtn" style="background:rgba(255,255,255,.22);color:#fff;border:0">👥 AA 账本</button></div>`:''}
   </div>
+  ${curMonth===nowK?grpAlerts():''}
   ${curMonth===nowK&&budget>0?catBudHtml(spendCalc()):''}
   ${rem.map(r=>`<div class="alert"><span>${r.ic}</span><span class="sp">${r.t}</span><button class="chip on" data-go="${r.act}">${r.btn}</button></div>`).join('')}
   ${listHtml(list)}`;
   if($('#spendBtn'))$('#spendBtn').onclick=openSpend;
   if($('#cbEdit'))$('#cbEdit').onclick=openCatBud;
   if($('#syncBtn'))$('#syncBtn').onclick=async()=>{await syncBank(true);uploadState(true)};
+  if($('#grpBtn'))$('#grpBtn').onclick=openGroups;
+  $$('[data-grp]').forEach(x=>x.onclick=()=>openGroup(x.dataset.grp));
   $('#pm').onclick=()=>{curMonth=shiftMonth(curMonth,-1);render()};
   $('#nm').onclick=()=>{curMonth=shiftMonth(curMonth,1);render()};
   $$('[data-go]').forEach(x=>x.onclick=()=>{const g=x.dataset.go;if(g==='flag'){searchQ='待确认';render();return}if(g==='backup'){exportJSON();return}if(g==='accounts')S.settings.welcomed=true,save();tab=g;render();window.scrollTo(0,0)});
@@ -831,6 +834,7 @@ function renderMore(){
   const v=$('#view');
   v.innerHTML=`
   <div class="card menu">
+    <button class="item" id="mGrp"><span>👥</span><span class="sp">AA 账本<div class="small muted" style="font-weight:400">和朋友一起花的钱：谁付的、分给谁，自动算谁该转给谁</div></span><span class="muted">${(S.groups||[]).filter(g=>!g.archived).length||''} ›</span></button>
     <button class="item" id="mImp"><span>📥</span><span class="sp">导入账单<div class="small muted" style="font-weight:400">支付宝 / 微信 / 德国银行 CSV / Wise，自动去重和分类</div></span><span class="muted">›</span></button>
     <button class="item" id="mRec"><span>🔁</span><span class="sp">周期账单<div class="small muted" style="font-weight:400">房租、话费、Deutschlandticket、会员，到日子自动记</div></span><span class="muted">${S.recur.length||''} ›</span></button>
     <button class="item" id="mCatBud"><span>📊</span><span class="sp">分类预算<div class="small muted" style="font-weight:400">吃饭买菜、朋友 AA、宠物……每类每月多少</div></span><span class="muted">›</span></button>
@@ -851,6 +855,7 @@ function renderMore(){
     <button class="item" id="mHelp"><span>💡</span><span class="sp">怎么记得又快又全</span><span class="muted">›</span></button>
   </div>
   <div class="muted small" style="text-align:center;margin:16px 0">两地账本 · 共 ${S.tx.length} 笔 · 数据存在本机浏览器<br><button id="mWipe" class="small" style="color:var(--exp);margin-top:8px">清空所有数据</button></div>`;
+  $('#mGrp').onclick=openGroups;
   $('#mImp').onclick=()=>pickFile('import');
   $('#mRec').onclick=openRecurList;
   $('#mCatBud').onclick=()=>{if(!(+st.budget>0)){toast('先设每月预算');return}openCatBud()};
@@ -1042,6 +1047,10 @@ function mergePack(j,silent){
           delete t.catName;
         }
         S.tx.push(...add);
+        // AA 账本：同 id 的不动，用户删过的不加回
+        const gNew=(j.groups||[]).filter(g=>!grpById(g.id)&&!(S.settings.goneGroups||[]).includes(g.id));
+        S.groups.push(...gNew);
+        if(gNew.length)setTimeout(()=>toast('新增 AA 账本：'+gNew.map(g=>g.name).join('、')),silent?1800:2600);
         // 银行给的真实余额：对不上就自动补一笔校准
         let recMsg='';
         for(const [aid,b] of Object.entries(j.balances||{})){
@@ -1382,7 +1391,8 @@ async function syncBank(manual){
     st.syncDone=st.syncDone||[];
     let n=0,adj=false;
     for(const pk of packs){
-      if(pk.once&&st.syncDone.includes(pk.key))continue;
+      // 旧版 App 合并过但不认识 groups 的包：只要里面还有没加过的 AA 账本，就再合一次（流水按 id 去重，不会重复）
+      if(pk.once&&st.syncDone.includes(pk.key)&&!(pk.data.groups||[]).some(g=>!grpById(g.id)&&!(st.goneGroups||[]).includes(g.id)))continue;
       // 一次性的包（历史、国内账单、账户设置）：账户已经对过余额的，不再拿旧余额去校准
       if(pk.once&&pk.data.balances){const bs=st.bankSynced||{},am=st.accMap||{};for(const k of Object.keys(pk.data.balances))if(bs[am[k]||k])delete pk.data.balances[k]}
       const res=mergePack(pk.data,true);
@@ -1408,6 +1418,186 @@ function openAuto(){
   $('#auOpen').onclick=()=>LiangdiNative.openNotifSettings();
 }
 
+/* ============ AA 账本（和朋友一起花的钱） ============ */
+// S.groups=[{id,name,cur,members:[{id:'me',name:'我'},{id,name}],items:[...]}]
+// 支出 {kind:'exp',amt,cur,payer,shares:{成员id:那份}}；退款就是 amt 和 shares 都是负数
+// 转账 {kind:'pay',amt,cur,from,to}
+// 和个人流水分开：自己真实花的钱仍以银行流水为准，这里只算谁欠谁，不进收支统计。
+const grpById=id=>(S.groups||[]).find(g=>g.id===id);
+function splitEven(amt,ids){
+  const n=ids.length,o={};if(!n)return o;
+  const each=Math.trunc(amt/n*100)/100;let rest=round2(amt-each*n);
+  ids.forEach(id=>{let v=each;if(Math.abs(rest)>=0.005){const c=rest>0?0.01:-0.01;v=round2(v+c);rest=round2(rest-c)}o[id]=v});
+  return o;
+}
+function grpNet(g){ // {币种:{成员:净额}}，正=别人欠他，负=他欠别人
+  const r={};const add=(c,id,x)=>{r[c]=r[c]||{};r[c][id]=round2((r[c][id]||0)+x)};
+  for(const it of g.items){
+    if(it.kind==='pay'){add(it.cur,it.from,it.amt);add(it.cur,it.to,-it.amt);continue}
+    add(it.cur,it.payer,it.amt);
+    for(const [id,x] of Object.entries(it.shares||{}))add(it.cur,id,-x);
+  }
+  return r;
+}
+function grpSettle(net){ // 用最少的几笔转账结清
+  const out=[],cr=[],db=[];
+  for(const [id,x] of Object.entries(net)){if(x>=0.005)cr.push([id,x]);else if(x<=-0.005)db.push([id,-x])}
+  cr.sort((a,b)=>b[1]-a[1]);db.sort((a,b)=>b[1]-a[1]);
+  let i=0,j=0;
+  while(i<db.length&&j<cr.length){
+    const v=round2(Math.min(db[i][1],cr[j][1]));out.push({from:db[i][0],to:cr[j][0],amt:v});
+    db[i][1]=round2(db[i][1]-v);cr[j][1]=round2(cr[j][1]-v);if(db[i][1]<0.005)i++;if(cr[j][1]<0.005)j++;
+  }
+  return out;
+}
+function grpMine(g){const n=grpNet(g);return Object.entries(n).map(([c,m])=>[c,m.me||0]).filter(([,x])=>Math.abs(x)>=0.005)}
+const grpMineText=m=>m.map(([c,x])=>x<0?'我还要转 '+fmt(-x,c):'我还能收 '+fmt(x,c)).join('，');
+function grpAlerts(){
+  return (S.groups||[]).filter(g=>!g.archived).map(g=>{const m=grpMine(g);if(!m.length)return '';
+    return `<div class="alert"><span>👥</span><span class="sp">${esc(g.name)}：${grpMineText(m)}</span><button class="chip on" data-grp="${g.id}">看看</button></div>`}).join('');
+}
+function grpNm(g,id){if(id==='me')return '我';const m=g.members.find(x=>x.id===id);return esc(m?m.name:'?')}
+
+function openGroups(){
+  const gs=(S.groups||[]).slice().sort((a,b)=>(a.archived?1:0)-(b.archived?1:0));
+  openSheet(`<div class="grab"></div><b style="font-size:17px">AA 账本</b>
+  <div class="small muted" style="margin:4px 0 6px">记谁付的、分给谁，自动算谁该转给谁。不进你自己的收支统计（你自己的钱以银行流水为准）。</div>
+  <div class="menu">${gs.map(g=>{const m=grpMine(g);return `<button class="item" data-g="${g.id}"><span>👥</span><span class="sp">${esc(g.name)}${g.archived?' <span class="small muted">已归档</span>':''}<div class="small muted" style="font-weight:400">${g.members.length} 人 · ${g.items.length} 笔 · ${m.length?grpMineText(m):'我这边已平'}</div></span><span class="muted">›</span></button>`}).join('')||'<div class="empty">还没有。出去玩、合租、聚餐前建一个。</div>'}</div>
+  <button class="btn block" id="gNew" style="margin-top:10px">新建 AA 账本</button>`);
+  $$('[data-g]').forEach(x=>x.onclick=()=>openGroup(x.dataset.g));
+  $('#gNew').onclick=()=>editGroup(null);
+}
+
+function editGroup(id){
+  const g=id?grpById(id):{id:null,name:'',cur:'EUR',members:[{id:'me',name:'我'}],items:[]};
+  openSheet(`<div class="grab"></div><b style="font-size:17px">${id?'改成员和名字':'新建 AA 账本'}</b>
+  <label class="l">名字</label><input class="f" id="gn" value="${esc(g.name)}" placeholder="比如：特罗姆瑟、合租">
+  <label class="l">除了你还有谁（逗号或空格隔开）</label><input class="f" id="gm" value="${esc(g.members.filter(m=>m.id!=='me').map(m=>m.name).join('，'))}" placeholder="佳怡，尚泽，艺琳">
+  <label class="l">常用币种</label><select class="f" id="gc">${Object.keys(CURS).map(c=>`<option value="${c}" ${c===g.cur?'selected':''}>${c} ${CURS[c].name}</option>`).join('')}</select>
+  <button class="btn block" id="gOk" style="margin-top:14px">完成</button>
+  ${id?`<div class="row" style="margin-top:10px;gap:8px"><button class="btn ghost sp" id="gArc">${g.archived?'取消归档':'结清了，归档'}</button><button class="btn danger sp" id="gDel">删除</button></div>`:''}
+  <button class="btn ghost block" id="gBk" style="margin-top:8px">返回</button>`);
+  $('#gBk').onclick=()=>id?openGroup(id):openGroups();
+  $('#gOk').onclick=()=>{
+    const name=$('#gn').value.trim();if(!name){toast('起个名字');return}
+    const names=[...new Set($('#gm').value.split(/[,，、;；\s]+/).map(s=>s.trim()).filter(s=>s&&s!=='我'))];
+    if(!names.length){toast('至少加一个人');return}
+    const gone=g.members.filter(m=>m.id!=='me'&&!names.includes(m.name));
+    const busy=gone.filter(m=>g.items.some(it=>it.payer===m.id||it.from===m.id||it.to===m.id||(it.shares&&m.id in it.shares)));
+    if(busy.length){toast(busy.map(m=>m.name).join('、')+' 已经有账，不能去掉');return}
+    g.members=[g.members.find(m=>m.id==='me')||{id:'me',name:'我'},...names.map(n=>g.members.find(m=>m.name===n)||{id:uid(),name:n})];
+    g.name=name;g.cur=$('#gc').value;
+    if(!id){g.id=uid();S.groups.push(g)}
+    save();render();openGroup(g.id);
+  };
+  if(id){
+    $('#gArc').onclick=()=>{g.archived=!g.archived;save();render();openGroups()};
+    $('#gDel').onclick=()=>{if(!confirm(`删除「${g.name}」和里面 ${g.items.length} 笔？不能撤销。`))return;S.groups=S.groups.filter(x=>x.id!==id);(S.settings.goneGroups=S.settings.goneGroups||[]).push(id);save();render();openGroups()};
+  }
+}
+
+function openGroup(id){
+  const g=grpById(id);if(!g){openGroups();return}
+  const net=grpNet(g);const nm=x=>grpNm(g,x);
+  const curs=Object.keys(net).filter(c=>Object.values(net[c]).some(x=>Math.abs(x)>=0.005));
+  const settle=curs.map(c=>grpSettle(net[c]).map(s=>`<div class="tx"><div class="mid"><div class="t1">${nm(s.from)} 转给 ${nm(s.to)}</div></div><div class="amt num ${s.from==='me'?'exp':s.to==='me'?'inc':''}">${fmt(s.amt,c)}</div><button class="chip" data-st="${c}|${s.from}|${s.to}|${s.amt}">转好了</button></div>`).join('')).join('');
+  const items=g.items.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0));
+  const row=it=>{
+    const d=(+it.date.slice(5,7))+'/'+(+it.date.slice(8));
+    if(it.kind==='pay')return `<div class="tx" data-it="${it.id}"><div class="ic">↪</div><div class="mid"><div class="t1">${nm(it.from)} 转给 ${nm(it.to)}</div><div class="t2">${d}${it.note?' · '+esc(it.note):''}</div></div><div class="amt num">${fmt(it.amt,it.cur)}</div></div>`;
+    const ids=Object.keys(it.shares||{});const refund=it.amt<0;
+    const who=ids.length===g.members.length?'全员':ids.map(nm).join('、');
+    const mine=it.shares&&'me' in it.shares?`<small>我的那份 ${fmt(Math.abs(it.shares.me),it.cur)}</small>`:'';
+    return `<div class="tx" data-it="${it.id}"><div class="ic">${refund?'↩':'🧾'}</div><div class="mid"><div class="t1">${esc(it.note||(refund?'退款':'支出'))}</div><div class="t2">${d} · ${refund?'退到 '+nm(it.payer):nm(it.payer)+' 付'} · 分给 ${who}</div></div><div class="amt num ${refund?'inc':''}">${refund?'退 ':''}${fmt(Math.abs(it.amt),it.cur)}${mine}</div></div>`;
+  };
+  openSheet(`<div class="grab"></div>
+  <div class="row"><b style="font-size:17px" class="sp">${esc(g.name)}</b><button class="chip" id="gEd">成员</button><button class="chip" id="gAllB">全部账本</button></div>
+  <div class="small muted" style="margin:2px 0 8px">${g.members.map(m=>nm(m.id)).join('、')}</div>
+  ${curs.length?`<div style="font-weight:600;margin-top:4px">还差这几笔就平了</div>${settle}`:`<div class="alert"><span>✅</span><span class="sp">都平了，没人欠谁</span></div>`}
+  <div class="row" style="gap:8px;margin:12px 0 4px"><button class="btn sp" id="gAdd">记一笔</button><button class="btn ghost sp" id="gPay">记转账</button></div>
+  ${items.length?items.map(row).join(''):'<div class="empty">还没记。谁付了钱就点「记一笔」。</div>'}`);
+  $('#gEd').onclick=()=>editGroup(id);
+  $('#gAllB').onclick=openGroups;
+  $('#gAdd').onclick=()=>openGItem(id,null,'exp');
+  $('#gPay').onclick=()=>openGItem(id,null,'pay');
+  $$('[data-it]').forEach(x=>x.onclick=()=>openGItem(id,x.dataset.it));
+  $$('[data-st]').forEach(x=>x.onclick=()=>{
+    const [c,from,to,a]=x.dataset.st.split('|');
+    if(!confirm(`记一笔：${grpNm(g,from)} 转给 ${grpNm(g,to)} ${fmt(+a,c)}？`))return;
+    g.items.push({id:uid(),kind:'pay',amt:+a,cur:c,from,to,date:today(),note:'结清',ts:Date.now()});
+    save();render();openGroup(id);toast('记好了');
+  });
+}
+
+function openGItem(gid,itId,kind){
+  const g=grpById(gid);const it=itId&&g.items.find(x=>x.id===itId);
+  const all=g.members.map(m=>m.id);const other=all.find(x=>x!=='me')||'me';
+  const E2=it?{kind:it.kind,amt:String(Math.abs(it.amt)),neg:it.amt<0,cur:it.cur,note:it.note||'',date:it.date,payer:it.payer||'me',
+      split:it.shares?Object.keys(it.shares):all.slice(),custom:it.shares?Object.fromEntries(Object.entries(it.shares).map(([k,v])=>[k,String(Math.abs(v))])):{},from:it.from||other,to:it.to||'me',mode:'even'}
+    :{kind,amt:'',neg:false,cur:g.cur,note:'',date:today(),payer:'me',split:all.slice(),custom:{},from:other,to:'me',mode:'even'};
+  if(it&&it.shares){const ev=splitEven(it.amt,Object.keys(it.shares));if(Object.keys(it.shares).some(k=>Math.abs(ev[k]-it.shares[k])>=0.005))E2.mode='custom'}
+  const nm=x=>grpNm(g,x);
+  const chips=(key,sel,multi)=>g.members.map(m=>`<button class="chip ${(multi?sel.includes(m.id):sel===m.id)?'on':''}" data-${key}="${m.id}">${nm(m.id)}</button>`).join('');
+  const pv=()=>{
+    const amt=evalExpr(E2.amt);if(E2.kind!=='exp'||!amt||!E2.split.length)return '';
+    if(E2.mode==='even'){const ev=splitEven(amt,E2.split);const v=Object.values(ev);return `每人 ${fmt(v[0],E2.cur)}${v.some(x=>Math.abs(x-v[0])>=0.005)?'（除不尽，有人多 1 分）':''}`}
+    const s=round2(E2.split.reduce((a,id)=>a+evalExpr(E2.custom[id]||''),0));const d=round2(amt-s);
+    return Math.abs(d)<0.005?'加起来对上了':(d>0?'还差 ':'多了 ')+fmt(Math.abs(d),E2.cur);
+  };
+  const draw=()=>{
+    const isExp=E2.kind==='exp';
+    openSheet(`<div class="grab"></div><b style="font-size:17px">${isExp?(it?'改这笔':'记一笔'):(it?'改转账':'记转账')}</b> <span class="muted small">${esc(g.name)}</span>
+    <div class="row" style="margin-top:10px;gap:8px"><input class="f num" id="ga" inputmode="decimal" placeholder="金额" value="${esc(E2.amt)}" style="font-size:22px;font-weight:700"><select class="f" id="gcur" style="width:120px">${Object.keys(CURS).map(c=>`<option value="${c}" ${c===E2.cur?'selected':''}>${c}</option>`).join('')}</select></div>
+    ${isExp?`<label class="row small" style="gap:6px;margin-top:8px"><input type="checkbox" id="gneg" ${E2.neg?'checked':''}>这是退款（钱退回来了，按原来分摊的人退）</label>`:''}
+    <label class="l">备注</label><input class="f" id="gno" value="${esc(E2.note)}" placeholder="${isExp?'观鲸、超市、加油':'比如：PayPal 转的'}">
+    <label class="l">日期</label><input class="f" type="date" id="gd" value="${E2.date}">
+    ${isExp?`<label class="l">${E2.neg?'退到了谁那':'谁付的'}</label><div class="chips">${chips('py',E2.payer)}</div>
+    <div class="row" style="margin:10px 0 4px"><span class="small muted sp">分给谁</span><button class="small" id="gAll" style="color:var(--brand)">${E2.split.length===all.length?'全不选':'全选'}</button></div>
+    <div class="chips" style="flex-wrap:wrap">${chips('sp',E2.split,true)}</div>
+    <div class="seg" style="margin-top:8px"><button data-md="even" class="${E2.mode==='even'?'on':''}">平分</button><button data-md="custom" class="${E2.mode==='custom'?'on':''}">每人填金额</button></div>
+    ${E2.mode==='custom'?E2.split.map(id=>`<div class="row" style="margin-top:6px"><span class="sp">${nm(id)}</span><input class="f num" data-cu="${id}" inputmode="decimal" value="${esc(E2.custom[id]||'')}" style="width:130px;text-align:right" placeholder="0"></div>`).join(''):''}
+    <div class="small muted" id="gpv" style="margin-top:6px;min-height:18px">${pv()}</div>`
+    :`<label class="l">谁转的</label><div class="chips">${chips('fr',E2.from)}</div>
+    <label class="l">转给谁</label><div class="chips">${chips('to',E2.to)}</div>`}
+    <button class="btn block" id="gOk" style="margin-top:14px">完成</button>
+    ${it?`<button class="btn danger block" id="gDel" style="margin-top:8px">删除这笔</button>`:''}
+    <button class="btn ghost block" id="gBk" style="margin-top:8px">返回</button>`);
+    const upd=()=>{const p=$('#gpv');if(p)p.textContent=pv()};
+    $('#ga').oninput=e=>{E2.amt=e.target.value;upd()};
+    $('#gcur').onchange=e=>{E2.cur=e.target.value;upd()};
+    $('#gno').oninput=e=>{E2.note=e.target.value};
+    $('#gd').onchange=e=>{E2.date=e.target.value||today()};
+    const ng=$('#gneg');if(ng)ng.onchange=()=>{E2.neg=ng.checked;draw()};
+    $$('[data-py]').forEach(x=>x.onclick=()=>{E2.payer=x.dataset.py;draw()});
+    $$('[data-fr]').forEach(x=>x.onclick=()=>{E2.from=x.dataset.fr;draw()});
+    $$('[data-to]').forEach(x=>x.onclick=()=>{E2.to=x.dataset.to;draw()});
+    $$('[data-sp]').forEach(x=>x.onclick=()=>{const id=x.dataset.sp;E2.split=E2.split.includes(id)?E2.split.filter(y=>y!==id):all.filter(y=>y===id||E2.split.includes(y));draw()});
+    const ga=$('#gAll');if(ga)ga.onclick=()=>{E2.split=E2.split.length===all.length?[]:all.slice();draw()};
+    $$('[data-md]').forEach(x=>x.onclick=()=>{E2.mode=x.dataset.md;draw()});
+    $$('[data-cu]').forEach(x=>x.oninput=()=>{E2.custom[x.dataset.cu]=x.value;upd()});
+    $('#gBk').onclick=()=>openGroup(gid);
+    const del=$('#gDel');if(del)del.onclick=()=>{if(!confirm('删除这笔？'))return;g.items=g.items.filter(x=>x.id!==itId);save();render();openGroup(gid)};
+    $('#gOk').onclick=()=>{
+      const amt=evalExpr(E2.amt);if(!(amt>0)){toast('填金额');return}
+      const t={id:it?it.id:uid(),kind:E2.kind,date:E2.date||today(),note:E2.note.trim(),cur:E2.cur,ts:it?it.ts:Date.now()};
+      if(E2.kind==='exp'){
+        if(!E2.split.length){toast('选分给谁');return}
+        const sg=E2.neg?-1:1;let shares;
+        if(E2.mode==='even')shares=splitEven(sg*amt,E2.split);
+        else{shares={};let s=0;for(const id of E2.split){const v=evalExpr(E2.custom[id]||'');shares[id]=round2(sg*v);s+=v}
+          if(Math.abs(round2(s-amt))>=0.005){toast('每人的金额加起来要等于总额');return}}
+        Object.assign(t,{amt:round2(sg*amt),payer:E2.payer,shares});
+      }else{
+        if(E2.from===E2.to){toast('转出和收款不能是同一个人');return}
+        Object.assign(t,{amt,from:E2.from,to:E2.to});
+      }
+      const k=g.items.findIndex(x=>x.id===t.id);if(k>=0)g.items[k]=t;else g.items.push(t);
+      save();render();openGroup(gid);toast(it?'改好了':'记好了');
+    };
+  };
+  draw();
+}
+
 /* ============ 启动 ============ */
 $$('nav.tabs [data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;searchQ=null;statCat=null;render();window.scrollTo(0,0)});
 $('#addBtn').onclick=()=>openEntry();
@@ -1422,7 +1612,7 @@ $('#searchBtn').onclick=()=>{searchQ='';render();setTimeout(()=>$('#sq')&&$('#sq
   }
   if(!S)S=freshState();
   const base=freshState();
-  S.settings=Object.assign(base.settings,S.settings);S.recur=S.recur||[];S.lastAcc=S.lastAcc||{};S.cats=S.cats||base.cats;
+  S.settings=Object.assign(base.settings,S.settings);S.recur=S.recur||[];S.groups=S.groups||[];S.settings.rates.NOK=S.settings.rates.NOK||11.7;S.lastAcc=S.lastAcc||{};S.cats=S.cats||base.cats;
   if(!DB.db){save=function(){try{localStorage.setItem('liangdi-state',JSON.stringify(S))}catch(e){toast('保存失败')}}}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   runRecurring();
